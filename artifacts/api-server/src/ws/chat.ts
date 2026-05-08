@@ -60,8 +60,12 @@ export function setupChatWs(server: Server) {
         }
 
         if (clients.has(name)) {
-          ws.send(JSON.stringify({ type: "error", message: "Username already taken" }));
-          return;
+          const existing = clients.get(name)!;
+          if (existing.ws.readyState === WebSocket.OPEN) {
+            existing.ws.send(JSON.stringify({ type: "kicked", message: "You connected from another tab." }));
+            existing.ws.close();
+          }
+          clients.delete(name);
         }
 
         username = name;

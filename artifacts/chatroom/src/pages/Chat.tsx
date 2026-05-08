@@ -166,14 +166,14 @@ export default function ChatPage({ username, onLeave, onJoinFailed }: ChatPagePr
         return;
       }
 
+      if (data.type === "kicked") {
+        joinFailedRef.current = true;
+        setError("You opened the chat in another tab. This tab has been replaced.");
+        return;
+      }
+
       if (data.type === "error") {
         const msg = data.message as string;
-        if (msg === "Username already taken") {
-          joinFailedRef.current = true;
-          ws.close();
-          onJoinFailed();
-          return;
-        }
         setError(msg);
         return;
       }

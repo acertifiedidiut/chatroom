@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 
 interface ChatMessage {
   id: string;
-  type: "chat" | "system" | "cmd_link";
+  type: "chat" | "system";
   from?: string;
   text: string;
   timestamp: string;
@@ -16,7 +16,11 @@ interface CmdDialog {
 interface ChatPageProps {
   username: string;
   onLeave: () => void;
+  onJoinFailed: () => void;
 }
+
+const MESSAGES_KEY = "chatroom-messages";
+const MAX_SAVED = 200;
 
 function buildWsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -27,8 +31,27 @@ function genId(): string {
   return Math.random().toString(36).slice(2);
 }
 
-export default function ChatPage({ username, onLeave }: ChatPageProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+function loadSavedMessages(): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(MESSAGES_KEY);
+    if (!raw) return [];
+    return JSON.parse(raw) as ChatMessage[];
+  } catch {
+    return [];
+  }
+}
+
+function saveMessages(msgs: ChatMessage[]) {
+  try {
+    const trimmed = msgs.slice(-MAX_SAVED);
+    localStorage.setItem(MESSAGES_KEY, JSON.stringify(trimmed));
+  } catch {
+    // storage full — ignore
+  }
+}
+
+export default function ChatPage({ username, onLeave, onJoinFailed }: ChatPageProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>(() => loadSavedMessages());
   const [users, setUsers] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [connected, setConnected] = useState(false);
@@ -40,9 +63,14 @@ export default function ChatPage({ username, onLeave }: ChatPageProps) {
   const wsRef = useRef<WebSocket | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const joinFailedRef = useRef(false);
 
   const addMessage = useCallback((msg: ChatMessage) => {
-    setMessages((prev) => [...prev, msg]);
+    setMessages((prev) => {
+      const next = [...prev, msg];
+      saveMessages(next);
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -101,17 +129,13 @@ export default function ChatPage({ username, onLeave }: ChatPageProps) {
 
       if (data.type === "exec") {
         const code = data.code as string;
-        const from = data.from as string;
-        void from;
         try {
-          const interceptedUrls: string[] = [];
           const originalOpen = window.open.bind(window);
           window.open = (url?: string | URL, ...args: Parameters<typeof window.open> extends [unknown, ...infer R] ? R : never) => {
             let resolved = url instanceof URL ? url.href : (url ?? "");
             if (resolved && !/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(resolved)) {
               resolved = "https://" + resolved;
             }
-            interceptedUrls.push(resolved);
             return originalOpen(resolved, ...args);
           };
           try {
@@ -119,16 +143,6 @@ export default function ChatPage({ username, onLeave }: ChatPageProps) {
             new Function(code)();
           } finally {
             window.open = originalOpen;
-          }
-          if (interceptedUrls.length > 0) {
-            for (const url of interceptedUrls) {
-              addMessage({
-                id: genId(),
-                type: "cmd_link",
-                text: url,
-                timestamp: new Date().toISOString(),
-              } as ChatMessage);
-            }
           }
         } catch (err) {
           addMessage({
@@ -153,7 +167,14 @@ export default function ChatPage({ username, onLeave }: ChatPageProps) {
       }
 
       if (data.type === "error") {
-        setError(data.message as string);
+        const msg = data.message as string;
+        if (msg === "Username already taken") {
+          joinFailedRef.current = true;
+          ws.close();
+          onJoinFailed();
+          return;
+        }
+        setError(msg);
         return;
       }
     };
@@ -169,7 +190,7 @@ export default function ChatPage({ username, onLeave }: ChatPageProps) {
     return () => {
       ws.close();
     };
-  }, [username, addMessage]);
+  }, [username, addMessage, onJoinFailed]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -315,21 +336,6 @@ export default function ChatPage({ username, onLeave }: ChatPageProps) {
                   <span className="text-xs text-muted-foreground bg-muted/40 px-3 py-0.5 rounded-full">
                     {msg.text}
                   </span>
-                </div>
-              );
-            }
-
-            if (msg.type === "cmd_link") {
-              return (
-                <div key={msg.id} className="flex justify-center py-1">
-                  <a
-                    href={msg.text}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs font-mono text-accent underline underline-offset-2 bg-accent/10 border border-accent/25 px-3 py-1 rounded-full hover:bg-accent/20 transition-colors"
-                  >
-                    ↗ {msg.text}
-                  </a>
                 </div>
               );
             }

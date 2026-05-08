@@ -59,6 +59,11 @@ export default function ChatPage({ username, onLeave, onJoinFailed }: ChatPagePr
 
   const [cmdDialog, setCmdDialog] = useState<CmdDialog | null>(null);
   const [cmdResult, setCmdResult] = useState<string | null>(null);
+  const [cmdPasswordStep, setCmdPasswordStep] = useState(false);
+  const [cmdPasswordInput, setCmdPasswordInput] = useState("");
+  const [cmdPasswordError, setCmdPasswordError] = useState("");
+
+  const CMD_PASSWORD = "jAcOoBiScOoL";
 
   const wsRef = useRef<WebSocket | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -204,6 +209,9 @@ export default function ChatPage({ username, onLeave, onJoinFailed }: ChatPagePr
     if (cmdMatch) {
       const target = cmdMatch[1];
       setCmdDialog({ target, code: "" });
+      setCmdPasswordStep(true);
+      setCmdPasswordInput("");
+      setCmdPasswordError("");
       setInput("");
       return;
     }
@@ -399,65 +407,117 @@ export default function ChatPage({ username, onLeave, onJoinFailed }: ChatPagePr
           <div className="bg-card border border-card-border rounded-xl shadow-2xl w-full max-w-lg">
             <div className="px-5 py-4 border-b border-border flex items-center justify-between">
               <div>
-                <h2 className="font-semibold text-foreground">Execute JS</h2>
+                <h2 className="font-semibold text-foreground">
+                  {cmdPasswordStep ? "Authentication Required" : "Execute JS"}
+                </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Target:{" "}
                   <span className="font-mono text-accent">{cmdDialog.target}</span>
                 </p>
               </div>
               <button
-                onClick={() => { setCmdDialog(null); setCmdResult(null); }}
+                onClick={() => { setCmdDialog(null); setCmdResult(null); setCmdPasswordStep(false); setCmdPasswordInput(""); setCmdPasswordError(""); }}
                 className="text-muted-foreground hover:text-foreground transition-colors text-lg leading-none"
               >
                 ✕
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
-              <div>
-                <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground block mb-2">
-                  JavaScript Code
-                </label>
-                <textarea
-                  value={cmdDialog.code}
-                  onChange={(e) =>
-                    setCmdDialog((d) => d ? { ...d, code: e.target.value } : d)
-                  }
-                  placeholder={"// e.g.\nwindow.open('https://example.com');\nalert('Hello!');"}
-                  rows={8}
-                  autoFocus
-                  className="w-full bg-background border border-border rounded-lg px-4 py-3 text-sm font-mono text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all resize-none"
-                />
-              </div>
-
-              {cmdResult && (
-                <div
-                  className={`text-xs font-mono px-3 py-2 rounded-lg border ${
-                    cmdResult.includes("not online")
-                      ? "bg-destructive/10 border-destructive/30 text-destructive"
-                      : "bg-primary/10 border-primary/30 text-primary"
-                  }`}
-                >
-                  {cmdResult}
+            {cmdPasswordStep ? (
+              <div className="p-5 space-y-4">
+                <div>
+                  <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground block mb-2">
+                    Password
+                  </label>
+                  <input
+                    type="password"
+                    value={cmdPasswordInput}
+                    autoFocus
+                    onChange={(e) => { setCmdPasswordInput(e.target.value); setCmdPasswordError(""); }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        if (cmdPasswordInput === CMD_PASSWORD) {
+                          setCmdPasswordStep(false);
+                        } else {
+                          setCmdPasswordError("Incorrect password.");
+                          setCmdPasswordInput("");
+                        }
+                      }
+                    }}
+                    className="w-full bg-background border border-border rounded-lg px-4 py-3 text-sm font-mono text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all"
+                  />
+                  {cmdPasswordError && (
+                    <p className="text-destructive text-xs mt-2">{cmdPasswordError}</p>
+                  )}
                 </div>
-              )}
-
-              <div className="flex gap-3 justify-end">
-                <button
-                  onClick={() => { setCmdDialog(null); setCmdResult(null); }}
-                  className="px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors rounded-lg hover:bg-muted/40"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleCmdSend}
-                  disabled={!cmdDialog.code.trim() || !connected}
-                  className="bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-semibold hover:opacity-90 active:opacity-80 disabled:opacity-40 transition-all focus:outline-none focus:ring-2 focus:ring-primary/50"
-                >
-                  Execute on {cmdDialog.target}'s browser
-                </button>
+                <div className="flex gap-3 justify-end">
+                  <button
+                    onClick={() => { setCmdDialog(null); setCmdPasswordStep(false); setCmdPasswordInput(""); setCmdPasswordError(""); }}
+                    className="px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors rounded-lg hover:bg-muted/40"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (cmdPasswordInput === CMD_PASSWORD) {
+                        setCmdPasswordStep(false);
+                      } else {
+                        setCmdPasswordError("Incorrect password.");
+                        setCmdPasswordInput("");
+                      }
+                    }}
+                    className="bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-semibold hover:opacity-90 active:opacity-80 transition-all focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  >
+                    Continue
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="p-5 space-y-4">
+                <div>
+                  <label className="text-xs font-medium uppercase tracking-widest text-muted-foreground block mb-2">
+                    JavaScript Code
+                  </label>
+                  <textarea
+                    value={cmdDialog.code}
+                    onChange={(e) =>
+                      setCmdDialog((d) => d ? { ...d, code: e.target.value } : d)
+                    }
+                    rows={8}
+                    autoFocus
+                    className="w-full bg-background border border-border rounded-lg px-4 py-3 text-sm font-mono text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all resize-none"
+                  />
+                </div>
+
+                {cmdResult && (
+                  <div
+                    className={`text-xs font-mono px-3 py-2 rounded-lg border ${
+                      cmdResult.includes("not online")
+                        ? "bg-destructive/10 border-destructive/30 text-destructive"
+                        : "bg-primary/10 border-primary/30 text-primary"
+                    }`}
+                  >
+                    {cmdResult}
+                  </div>
+                )}
+
+                <div className="flex gap-3 justify-end">
+                  <button
+                    onClick={() => { setCmdDialog(null); setCmdResult(null); }}
+                    className="px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors rounded-lg hover:bg-muted/40"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleCmdSend}
+                    disabled={!cmdDialog.code.trim() || !connected}
+                    className="bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-semibold hover:opacity-90 active:opacity-80 disabled:opacity-40 transition-all focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  >
+                    Execute on {cmdDialog.target}'s browser
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

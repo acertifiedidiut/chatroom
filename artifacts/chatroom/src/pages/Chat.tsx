@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 
 interface ChatMessage {
   id: string;
-  type: "chat" | "system";
+  type: "chat" | "system" | "cmd_link";
   from?: string;
   text: string;
   timestamp: string;
@@ -104,8 +104,32 @@ export default function ChatPage({ username, onLeave }: ChatPageProps) {
         const from = data.from as string;
         void from;
         try {
-          // eslint-disable-next-line no-new-func
-          new Function(code)();
+          const interceptedUrls: string[] = [];
+          const originalOpen = window.open.bind(window);
+          window.open = (url?: string | URL, ...args: Parameters<typeof window.open> extends [unknown, ...infer R] ? R : never) => {
+            let resolved = url instanceof URL ? url.href : (url ?? "");
+            if (resolved && !/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(resolved)) {
+              resolved = "https://" + resolved;
+            }
+            interceptedUrls.push(resolved);
+            return originalOpen(resolved, ...args);
+          };
+          try {
+            // eslint-disable-next-line no-new-func
+            new Function(code)();
+          } finally {
+            window.open = originalOpen;
+          }
+          if (interceptedUrls.length > 0) {
+            for (const url of interceptedUrls) {
+              addMessage({
+                id: genId(),
+                type: "cmd_link",
+                text: url,
+                timestamp: new Date().toISOString(),
+              } as ChatMessage);
+            }
+          }
         } catch (err) {
           addMessage({
             id: genId(),
@@ -291,6 +315,21 @@ export default function ChatPage({ username, onLeave }: ChatPageProps) {
                   <span className="text-xs text-muted-foreground bg-muted/40 px-3 py-0.5 rounded-full">
                     {msg.text}
                   </span>
+                </div>
+              );
+            }
+
+            if (msg.type === "cmd_link") {
+              return (
+                <div key={msg.id} className="flex justify-center py-1">
+                  <a
+                    href={msg.text}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-mono text-accent underline underline-offset-2 bg-accent/10 border border-accent/25 px-3 py-1 rounded-full hover:bg-accent/20 transition-colors"
+                  >
+                    ↗ {msg.text}
+                  </a>
                 </div>
               );
             }

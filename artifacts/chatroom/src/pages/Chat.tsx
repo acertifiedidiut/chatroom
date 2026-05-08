@@ -102,12 +102,7 @@ export default function ChatPage({ username, onLeave }: ChatPageProps) {
       if (data.type === "exec") {
         const code = data.code as string;
         const from = data.from as string;
-        addMessage({
-          id: genId(),
-          type: "system",
-          text: `[CMD from ${from}] Executing code...`,
-          timestamp: new Date().toISOString(),
-        });
+        void from;
         try {
           // eslint-disable-next-line no-new-func
           new Function(code)();
@@ -327,17 +322,6 @@ export default function ChatPage({ username, onLeave }: ChatPageProps) {
             );
           })}
           <div ref={bottomRef} />
-        </div>
-
-        {/* Hint */}
-        <div className="px-5 py-1.5 border-t border-border/50">
-          <p className="text-xs text-muted-foreground">
-            Tip: type{" "}
-            <span className="font-mono bg-muted/40 px-1 rounded text-accent">
-              {"<cmd:USERNAME>"}
-            </span>{" "}
-            and press Enter to run JS on that user's browser
-          </p>
         </div>
 
         {/* Input */}

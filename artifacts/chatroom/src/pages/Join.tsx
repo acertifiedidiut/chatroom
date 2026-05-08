@@ -53,7 +53,7 @@ export default function JoinPage({ onJoin }: JoinPageProps) {
                 setName(e.target.value);
                 setError("");
               }}
-              placeholder="e.g. Alice"
+              placeholder="Username"
               autoFocus
               maxLength={32}
               className="w-full bg-card border border-border rounded-lg px-4 py-3 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/60 focus:border-primary/60 transition-all font-mono text-sm"

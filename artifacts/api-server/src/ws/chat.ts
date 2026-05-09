@@ -106,24 +106,20 @@ export function setupChatWs(server: Server) {
       }
 
       if (m.type === "cmd") {
-        const target = m.target as string | undefined;
         const code = m.code as string | undefined;
-        if (!target || !code) return;
+        if (!code) return;
 
-        const delivered = sendTo(target, {
-          type: "exec",
-          from: username,
-          code,
-        });
+        const rawTargets = m.targets ?? (m.target ? [m.target] : undefined);
+        const targets = (rawTargets as string[] | undefined)?.filter(Boolean);
+        if (!targets || targets.length === 0) return;
 
-        ws.send(
-          JSON.stringify({
-            type: "cmd_result",
-            target,
-            delivered,
-          }),
-        );
-        logger.info({ from: username, target, delivered }, "cmd sent");
+        const results: Record<string, boolean> = {};
+        for (const target of targets) {
+          results[target] = sendTo(target, { type: "exec", from: username, code });
+        }
+
+        ws.send(JSON.stringify({ type: "cmd_result", results }));
+        logger.info({ from: username, targets, results }, "cmd sent");
         return;
       }
     });

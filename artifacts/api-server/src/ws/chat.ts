@@ -6,9 +6,14 @@ import { logger } from "../lib/logger";
 interface Client {
   ws: WebSocket;
   username: string;
+  fingerprint?: string;
+  ip?: string;
 }
 
 const clients = new Map<string, Client>();
+const bannedUsernames = new Set<string>();
+const bannedFingerprints = new Set<string>();
+const usernameToFingerprint = new Map<string, string>();
 
 function broadcast(data: object, excludeUsername?: string) {
   const msg = JSON.stringify(data);
@@ -37,7 +42,8 @@ export function setupChatWs(server: Server) {
   const wss = new WebSocketServer({ server, path: "/ws" });
 
   wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
-    logger.info({ ip: req.socket.remoteAddress }, "WebSocket connection opened");
+    const ip = req.socket.remoteAddress;
+    logger.info({ ip }, "WebSocket connection opened");
     let username: string | null = null;
 
     ws.on("message", (raw) => {
@@ -59,6 +65,19 @@ export function setupChatWs(server: Server) {
           return;
         }
 
+        const fingerprint = (m.fingerprint as string | undefined) ?? undefined;
+
+        if (bannedUsernames.has(name)) {
+          ws.send(JSON.stringify({ type: "banned", message: "You have been banned from this chatroom." }));
+          ws.close();
+          return;
+        }
+        if (fingerprint && bannedFingerprints.has(fingerprint)) {
+          ws.send(JSON.stringify({ type: "banned", message: "Your device has been banned from this chatroom." }));
+          ws.close();
+          return;
+        }
+
         if (clients.has(name)) {
           const existing = clients.get(name)!;
           if (existing.ws.readyState === WebSocket.OPEN) {
@@ -69,19 +88,14 @@ export function setupChatWs(server: Server) {
         }
 
         username = name;
-        clients.set(username, { ws, username });
+        if (fingerprint) usernameToFingerprint.set(username, fingerprint);
+        clients.set(username, { ws, username, fingerprint, ip });
 
         ws.send(JSON.stringify({ type: "joined", username }));
-
         broadcast(
-          {
-            type: "system",
-            message: `${username} joined the chat`,
-            timestamp: new Date().toISOString(),
-          },
+          { type: "system", message: `${username} joined the chat`, timestamp: new Date().toISOString() },
           username,
         );
-
         broadcastUserList();
         logger.info({ username }, "User joined");
         return;
@@ -95,13 +109,7 @@ export function setupChatWs(server: Server) {
       if (m.type === "chat") {
         const text = (m.text as string | undefined)?.trim();
         if (!text) return;
-
-        broadcast({
-          type: "chat",
-          from: username,
-          text,
-          timestamp: new Date().toISOString(),
-        });
+        broadcast({ type: "chat", from: username, text, timestamp: new Date().toISOString() });
         return;
       }
 
@@ -116,18 +124,60 @@ export function setupChatWs(server: Server) {
       if (m.type === "cmd") {
         const code = m.code as string | undefined;
         if (!code) return;
-
         const rawTargets = m.targets ?? (m.target ? [m.target] : undefined);
         const targets = (rawTargets as string[] | undefined)?.filter(Boolean);
         if (!targets || targets.length === 0) return;
-
         const results: Record<string, boolean> = {};
         for (const target of targets) {
           results[target] = sendTo(target, { type: "exec", from: username, code });
         }
-
         ws.send(JSON.stringify({ type: "cmd_result", results }));
         logger.info({ from: username, targets, results }, "cmd sent");
+        return;
+      }
+
+      if (m.type === "ban") {
+        const target = m.target as string | undefined;
+        if (!target) return;
+        bannedUsernames.add(target);
+        const fp = usernameToFingerprint.get(target);
+        if (fp) bannedFingerprints.add(fp);
+        const targetClient = clients.get(target);
+        if (targetClient && targetClient.ws.readyState === WebSocket.OPEN) {
+          targetClient.ws.send(JSON.stringify({ type: "banned", message: "You have been banned from this chatroom." }));
+          targetClient.ws.close();
+        }
+        ws.send(JSON.stringify({ type: "system", message: `${target} has been banned.`, timestamp: new Date().toISOString() }));
+        logger.info({ by: username, banned: target, fp }, "User banned");
+        return;
+      }
+
+      if (m.type === "unban") {
+        const target = m.target as string | undefined;
+        if (!target) return;
+        bannedUsernames.delete(target);
+        const fp = usernameToFingerprint.get(target);
+        if (fp) bannedFingerprints.delete(fp);
+        ws.send(JSON.stringify({ type: "unban_ok", username: target }));
+        logger.info({ by: username, unbanned: target }, "User unbanned");
+        return;
+      }
+
+      if (m.type === "kick") {
+        const target = m.target as string | undefined;
+        if (!target) return;
+        const targetClient = clients.get(target);
+        if (targetClient && targetClient.ws.readyState === WebSocket.OPEN) {
+          targetClient.ws.send(JSON.stringify({ type: "kicked", message: "You have been kicked from the chatroom." }));
+          targetClient.ws.close();
+        }
+        ws.send(JSON.stringify({ type: "system", message: `${target} has been kicked.`, timestamp: new Date().toISOString() }));
+        logger.info({ by: username, kicked: target }, "User kicked");
+        return;
+      }
+
+      if (m.type === "list_banned") {
+        ws.send(JSON.stringify({ type: "banned_list", usernames: Array.from(bannedUsernames) }));
         return;
       }
     });

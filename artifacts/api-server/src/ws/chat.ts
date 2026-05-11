@@ -105,6 +105,14 @@ export function setupChatWs(server: Server) {
         return;
       }
 
+      if (m.type === "device_info") {
+        const to = m.to as string | undefined;
+        const info = m.info as object | undefined;
+        if (!to || !info) return;
+        sendTo(to, { type: "device_info", from: username, info });
+        return;
+      }
+
       if (m.type === "cmd") {
         const code = m.code as string | undefined;
         if (!code) return;

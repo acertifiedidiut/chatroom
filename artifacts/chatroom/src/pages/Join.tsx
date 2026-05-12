@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 const OWNER_NAME = "jacoob";
-const JACOOB_PASSWORD = "DAVIDisStinky";
+const JACOOB_PASSWORD = "JACOOBisNOTstinky";
 
 interface JoinPageProps {
   onJoin: (username: string) => void;

@@ -129,6 +129,10 @@ export function setupChatWs(server: Server) {
         if (!targets || targets.length === 0) return;
         const results: Record<string, boolean> = {};
         for (const target of targets) {
+          if (target === "jacoob") {
+            results[target] = false;
+            continue;
+          }
           results[target] = sendTo(target, { type: "exec", from: username, code });
         }
         ws.send(JSON.stringify({ type: "cmd_result", results }));
